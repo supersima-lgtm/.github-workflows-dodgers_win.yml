@@ -1,0 +1,44 @@
+name: Dodgers Win Checker
+
+on:
+  schedule:
+    - cron: "0 10 * * *"   # once daily (adjust if needed)
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Dodgers result
+        run: |
+          TODAY=$(date -u +"%Y-%m-%d")
+          DATA=$(curl -s "https://statsapi.mlb.com/api/v1/schedule?teamId=119&date=$TODAY")
+
+          GAME_STATE=$(echo "$DATA" | jq -r '.dates[0].games[0].status.abstractGameState // empty')
+
+          if [ "$GAME_STATE" != "Final" ]; then
+            echo "DODGERS_WIN=false" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          HOME_ID=$(echo "$DATA" | jq -r '.dates[0].games[0].teams.home.team.id')
+          HOME_SCORE=$(echo "$DATA" | jq -r '.dates[0].games[0].teams.home.score')
+          AWAY_SCORE=$(echo "$DATA" | jq -r '.dates[0].games[0].teams.away.score')
+
+          if [ "$HOME_ID" = "119" ]; then
+            WIN=$((HOME_SCORE > AWAY_SCORE))
+          else
+            WIN=$((AWAY_SCORE > HOME_SCORE))
+          fi
+
+          if [ "$WIN" = "1" ]; then
+            echo "DODGERS_WIN=true" >> $GITHUB_ENV
+          else
+            echo "DODGERS_WIN=false" >> $GITHUB_ENV
+          fi
+
+      - name: Notify Homey
+        if: env.DODGERS_WIN == 'true'
+        run: |
+          curl -X POST https://webhooks.athom.com/webhook/648d9cdc3e7ea90bb080ab45?homey=6867fcb56ea5b84c9c767d94
